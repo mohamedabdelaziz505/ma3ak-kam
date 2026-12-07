@@ -2,6 +2,10 @@ name: Update Egyptian market prices
 
 on:
   workflow_dispatch:
+  # A change to this file updates the prices at once.
+  push:
+    branches: [main]
+    paths: ['.github/workflows/update-market-prices.yml']
   schedule:
     # GitHub may delay scheduled jobs by a few minutes during busy periods.
     - cron: '*/10 * * * *'
@@ -24,57 +28,114 @@ jobs:
         run: |
           python3 - <<'PY'
           import json
+          import os
           import urllib.request
-          from datetime import datetime, timezone
+          from datetime import datetime, timedelta, timezone
           from pathlib import Path
 
-          source = 'https://goldpricestoday.net/api/v1/egypt.json'
-          request = urllib.request.Request(
-              source,
-              headers={
+          CODES = ('USD', 'EUR', 'SAR', 'AED', 'GBP')
+          MAX_AGE = timedelta(days=3)
+
+
+          def get(url):
+              request = urllib.request.Request(url, headers={
                   'accept': 'application/json',
                   'user-agent': 'Mozilla/5.0 (compatible; Ma3akKamPriceUpdater/1.0)',
-              },
+              })
+              with urllib.request.urlopen(request, timeout=20) as response:
+                  return json.load(response)
+
+
+          def recent(stamp):
+              when = datetime.fromisoformat(str(stamp).replace('Z', '+00:00'))
+              if when.tzinfo is None:
+                  when = when.replace(tzinfo=timezone.utc)
+              return datetime.now(timezone.utc) - when <= MAX_AGE
+
+
+          def goldpricestoday():
+              payload = get('https://goldpricestoday.net/api/v1/egypt.json')
+              updated = payload.get('updated')
+              if not recent(updated):
+                  raise ValueError('old prices: %s' % updated)
+              grams = {str(k): v['gram'] for k, v in payload.get('prices', {}).items()
+                       if isinstance(v, dict) and v.get('gram')}
+              fx = get('https://open.er-api.com/v6/latest/USD')
+              usd_to_egp = payload.get('fx', {}).get('rate') or fx['rates']['EGP']
+              rates = {code: usd_to_egp / fx['rates'][code]
+                       for code in CODES if fx['rates'].get(code)}
+              return updated, grams, rates, fx.get('time_last_update_utc')
+
+
+          def daleelak():
+              payload = get('https://getdaleelak.com/api/v1/feed.json')
+              assets = {a['id']: a for a in payload['assets']}
+
+              def price(asset_id):
+                  # What the owner would get by selling; the other side if it is missing.
+                  asset = assets.get(asset_id) or {}
+                  if asset.get('freshness', {}).get('stale'):
+                      return None
+                  for side in ('sell', 'buy'):
+                      best = asset.get('directions', {}).get(side, {}).get('best') or {}
+                      if best.get('value'):
+                          return best['value']
+                  return None
+
+              updated = assets['GOLD24K-EGP'].get('observedAt') or payload.get('generatedAt')
+              if not recent(updated):
+                  raise ValueError('old prices: %s' % updated)
+              pure = price('GOLD24K-EGP')
+              if not pure:
+                  raise ValueError('no 24K price')
+              grams = {}
+              for karat in (24, 22, 21, 18, 14, 12, 9):
+                  grams[str(karat)] = (price('GOLD%dK-EGP' % karat)
+                                       or round(pure * karat / 24, 4))
+              rates = {code: price('%s-EGP' % code) for code in CODES}
+              rates = {code: value for code, value in rates.items() if value}
+              return updated, grams, rates, assets.get('USD-EGP', {}).get('observedAt')
+
+
+          # Tried in this order; the first one that answers with fresh prices is used,
+          # and its name and page are published with them.
+          SOURCES = (
+              ('goldpricestoday', 'GoldPricesToday',
+               'https://goldpricestoday.net/egypt/', goldpricestoday),
+              ('daleelak', 'Daleelak', 'https://getdaleelak.com/', daleelak),
           )
-          with urllib.request.urlopen(request, timeout=20) as response:
-              payload = json.load(response)
 
-          fx_request = urllib.request.Request(
-              'https://open.er-api.com/v6/latest/USD',
-              headers={'accept': 'application/json'},
-          )
-          with urllib.request.urlopen(fx_request, timeout=20) as response:
-              fx_payload = json.load(response)
 
-          gold = {
-              str(karat): {
-                  'gram': values.get('gram'),
-                  'price': values.get('gram'),
-                  'updatedAt': payload.get('updated'),
-              }
-              for karat, values in payload.get('prices', {}).items()
-              if isinstance(values, dict) and values.get('gram') is not None
-          }
-          fx = payload.get('fx', {})
-          usd_to_egp = fx.get('rate') or fx_payload.get('rates', {}).get('EGP')
-          currency_rates = {'EGP': 1.0}
-          for code in ('USD', 'EUR', 'SAR', 'AED', 'GBP'):
-              usd_rate = fx_payload.get('rates', {}).get(code)
-              if usd_to_egp and usd_rate:
-                  currency_rates[code] = usd_to_egp / usd_rate
-          data = {
-              'schemaVersion': 1,
-              'provider': 'goldpricestoday',
-              'updatedAt': payload.get('updated') or datetime.now(timezone.utc).isoformat(),
-              'currency': 'EGP',
-              'gold': gold,
-              'rates': currency_rates,
-              'ratesUpdatedAt': fx_payload.get('time_last_update_utc'),
-          }
+          def build():
+              for provider, name, page, read in SOURCES:
+                  try:
+                      updated, grams, rates, rates_at = read()
+                      if '24' not in grams or 'USD' not in rates:
+                          raise ValueError('incomplete data')
+                  except Exception as error:
+                      print('::warning::%s failed: %s' % (name, error))
+                      continue
+                  print('Prices from %s' % name)
+                  return {
+                      'schemaVersion': 1,
+                      'provider': provider,
+                      'sourceName': name,
+                      'sourceUrl': page,
+                      'updatedAt': updated,
+                      'currency': 'EGP',
+                      'gold': {k: {'gram': v, 'price': v, 'updatedAt': updated}
+                               for k, v in grams.items()},
+                      'rates': {'EGP': 1.0, **rates},
+                      'ratesUpdatedAt': rates_at,
+                  }
+              raise SystemExit('No price source answered')
 
-          target = Path('data/market_prices.json')
+
+          data = build()
+          target = Path(os.environ.get('PRICES_OUT', 'data/market_prices.json'))
           target.parent.mkdir(parents=True, exist_ok=True)
-          target.write_text(json.dumps(data, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
+          target.write_text(json.dumps(data, ensure_ascii=False, indent=2) + '\n',
+                            encoding='utf-8')
           PY
 
       - name: Commit changed prices
