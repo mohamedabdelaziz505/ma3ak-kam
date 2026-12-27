@@ -3,52 +3,52 @@
   "provider": "daleelak",
   "sourceName": "Daleelak",
   "sourceUrl": "https://getdaleelak.com/",
-  "updatedAt": "2026-12-27T14:57:00.000Z",
+  "updatedAt": "2026-12-27T19:00:00.000Z",
   "currency": "EGP",
   "gold": {
     "24": {
       "gram": 6407.72,
       "price": 6407.72,
-      "updatedAt": "2026-12-27T14:57:00.000Z"
+      "updatedAt": "2026-12-27T19:00:00.000Z"
     },
     "22": {
       "gram": 5873.7433,
       "price": 5873.7433,
-      "updatedAt": "2026-12-27T14:57:00.000Z"
+      "updatedAt": "2026-12-27T19:00:00.000Z"
     },
     "21": {
       "gram": 5597.98,
       "price": 5597.98,
-      "updatedAt": "2026-12-27T14:57:00.000Z"
+      "updatedAt": "2026-12-27T19:00:00.000Z"
     },
     "18": {
       "gram": 4954,
       "price": 4954,
-      "updatedAt": "2026-12-27T14:57:00.000Z"
+      "updatedAt": "2026-12-27T19:00:00.000Z"
     },
     "14": {
       "gram": 3737.8367,
       "price": 3737.8367,
-      "updatedAt": "2026-12-27T14:57:00.000Z"
+      "updatedAt": "2026-12-27T19:00:00.000Z"
     },
     "12": {
       "gram": 3203.86,
       "price": 3203.86,
-      "updatedAt": "2026-12-27T14:57:00.000Z"
+      "updatedAt": "2026-12-27T19:00:00.000Z"
     },
     "9": {
       "gram": 2402.895,
       "price": 2402.895,
-      "updatedAt": "2026-12-27T14:57:00.000Z"
+      "updatedAt": "2026-12-27T19:00:00.000Z"
     }
   },
   "rates": {
     "EGP": 1.0,
     "USD": 53.89,
     "EUR": 57.62,
-    "SAR": 14.36,
+    "SAR": 14.37,
     "AED": 14.66,
     "GBP": 68.9
   },
-  "ratesUpdatedAt": "2026-12-27T13:00:00.000Z"
+  "ratesUpdatedAt": "2026-12-27T19:00:00.000Z"
 }
